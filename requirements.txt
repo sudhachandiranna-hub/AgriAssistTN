@@ -13,6 +13,13 @@ langchain==0.3.1
 langchain-openai==0.2.1
 langchain-community==0.3.1
 openai==1.51.0
+# openai==1.51.0's internal httpx client construction always passes a
+# `proxies=` kwarg -- httpx>=0.28 removed that parameter (renamed to
+# `proxy=`), so any environment that resolves a newer httpx (it's only
+# ever pulled in transitively here, never pinned) breaks with
+# "Client.__init__() got an unexpected keyword argument 'proxies'" the
+# moment Embedder()/ChatOpenAI() construct a client. Pin below it.
+httpx<0.28
 faiss-cpu==1.8.0.post1
 tiktoken==0.8.0
 

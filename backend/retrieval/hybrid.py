@@ -3,6 +3,8 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from langsmith import traceable
+
 from backend.embeddings.embedder import Embedder
 from backend.retrieval.bm25_index import BM25Index
 from backend.retrieval.text_normalize import normalize_text, tokenize_for_bm25
@@ -11,6 +13,13 @@ from backend.vectorstore.store import VectorStore
 if TYPE_CHECKING:
    
     from backend.reranker.reranker import Reranker
+
+def _drop_self(inputs: dict) -> dict:
+    """process_inputs hook for @traceable on instance methods -- keeps the
+    bulky/non-serializable `self` (holds the FAISS index, BM25 index, etc.)
+    out of the logged trace input."""
+    return {k: v for k, v in inputs.items() if k != "self"}
+
 
 RRF_K = 60  # standard constant from the original RRF paper -- dampens
             # how much being rank 1 vs rank 2 matters, so one retriever
@@ -57,6 +66,7 @@ class HybridRetriever:
         self._embedder = embedder
         self._reranker = reranker
 
+    @traceable(name="hybrid_retrieve", run_type="retriever", process_inputs=_drop_self)
     def retrieve(
         self,
         query: str,
@@ -65,7 +75,7 @@ class HybridRetriever:
         rerank_pool: int = 12,
         max_per_scheme: int = 2,
     ) -> list[dict]:
-        
+
         t0 = time.perf_counter()
         query_vector = self._embedder.embed_one(normalize_text(query))
         t1 = time.perf_counter()
@@ -90,7 +100,8 @@ class HybridRetriever:
        
         return _diversify(reranked, top_k, max_per_scheme)
 
-    def browse_matches(self, query: str, max_results: int = 30) -> list[dict]:       
+    @traceable(name="browse_matches", run_type="retriever", process_inputs=_drop_self)
+    def browse_matches(self, query: str, max_results: int = 30) -> list[dict]:
         t0 = time.perf_counter()
         query_terms = set(tokenize_for_bm25(query))
         min_overlap = 1 if len(query_terms) <= 1 else max(2, (len(query_terms) + 1) // 2)

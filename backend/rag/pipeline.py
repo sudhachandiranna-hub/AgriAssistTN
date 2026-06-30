@@ -6,6 +6,9 @@ from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from langsmith import traceable
+from langsmith.run_helpers import get_current_run_tree
+
 from backend.embeddings.embedder import Embedder
 from backend.eligibility.checker import EligibilityChecker, FarmerProfile, Verdict
 from backend.rag.answer_generator import AnswerGenerator
@@ -31,7 +34,10 @@ def _timed(label: str, timings: dict):
     finally:
         elapsed = time.perf_counter() - start
         timings[label] = elapsed
-        
+
+
+def _drop_self(inputs: dict) -> dict:
+    return {k: v for k, v in inputs.items() if k != "self"}
 
 
 @dataclass
@@ -86,6 +92,7 @@ class RAGPipeline:
 
        
 
+    @traceable(name="eligibility_filter", run_type="tool", process_inputs=_drop_self)
     def _drop_ineligible(self, chunks: list[dict], profile: FarmerProfile) -> list[dict]:
         kept = []
         for c in chunks:
@@ -98,6 +105,7 @@ class RAGPipeline:
                 kept.append(c)
         return kept
 
+    @traceable(name="rag_pipeline_run", run_type="chain", process_inputs=_drop_self)
     def run(self, raw_query: str, memory: ConversationMemory | None = None, top_k: int = 8) -> PipelineResult:
         memory = memory if memory is not None else ConversationMemory()
         timings: dict[str, float] = {}
@@ -111,6 +119,19 @@ class RAGPipeline:
         with _timed("profile_extract", timings):
             memory.merge_profile(extract_profile(rewritten))
             profile = memory.profile  # carries forward facts from earlier turns
+
+        run_tree = get_current_run_tree()
+        if run_tree is not None:
+            run_tree.metadata.update(
+                {
+                    "language": language.value,
+                    "rewritten_query": rewritten,
+                    "district": profile.district or None,
+                    "crop": profile.crop or None,
+                    "land_size_acres": profile.land_size_acres,
+                }
+            )
+            run_tree.tags = list({*(run_tree.tags or []), language.value})
 
         with _timed("hybrid_retrieve", timings):
             # BM25 + FAISS -> RRF -> reranker, all inside this one call.

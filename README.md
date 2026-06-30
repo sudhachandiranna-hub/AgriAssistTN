@@ -91,8 +91,13 @@ Open `.env` and fill in:
 OPENAI_API_KEY=your-key-here
 ```
 
-The `LANGCHAIN_*` keys are optional — only needed for the evaluation
-dashboard, not for running the app.
+The `LANGCHAIN_*` keys are optional. Leave `LANGCHAIN_TRACING_V2` unset (or
+`false`) and the app runs exactly the same. Set it to `true` with a real
+`LANGCHAIN_API_KEY` and every query/answer/translation LLM call, every
+embedding call, and the retrieval + eligibility-filter steps are traced
+live to your LangSmith project (`LANGCHAIN_PROJECT`) as one run tree per
+question — useful for debugging bad answers and for building an
+evaluation dashboard later.
 
 ## 4. Build the data (one time)
 
